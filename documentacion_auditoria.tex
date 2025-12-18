@@ -1,0 +1,606 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[spanish]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\geometry{margin=2.5cm}
+\onehalfspacing
+
+% Configuración de listings para PHP
+\lstdefinestyle{php}{
+    language=PHP,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    breaklines=true,
+    showstringspaces=false
+}
+
+% Configuración de listings para HTML
+\lstdefinestyle{html}{
+    language=HTML,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    breaklines=true,
+    showstringspaces=false
+}
+
+% Configuración de listings para JavaScript
+\lstdefinestyle{javascript}{
+    language=JavaScript,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    breaklines=true,
+    showstringspaces=false
+}
+
+% Configuración de listings para CSS
+\lstdefinestyle{css}{
+    language=CSS,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    breaklines=true,
+    showstringspaces=false
+}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=blue
+}
+
+\begin{document}
+
+% ===============================
+% PORTADA
+% ===============================
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    
+    {\Huge\bfseries Sistema de Evaluación 360°\par}
+    \vspace{1cm}
+    {\Large Documentación Técnica para Auditoría\par}
+    \vspace{2cm}
+    
+    {\large\textbf{Tecnologías Utilizadas:}\par}
+    \vspace{0.5cm}
+    {\large
+        PHP 7.4+ \\
+        HTML5 \\
+        JavaScript (ES6) \\
+        CSS3 (Tailwind CSS) \\
+        MySQL 5.7+ \\
+        PDO (PHP Data Objects)
+    \par}
+    
+    \vfill
+    
+    {\large Fecha de Generación: \today\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ===============================
+% 1. ALCANCE DEL DOCUMENTO
+% ===============================
+\section{Alcance del Documento}
+
+El presente documento abarca el análisis técnico del código fuente del Sistema de Evaluación 360°, incluyendo todos los componentes backend desarrollados en PHP, las vistas frontend en HTML, los scripts JavaScript embebidos y los estilos CSS aplicados. Se documentan las clases principales, los archivos de configuración, los módulos de autenticación, administración y evaluación, así como los endpoints AJAX identificados en el sistema.
+
+% ===============================
+% 2. DESCRIPCIÓN GENERAL DEL SISTEMA
+% ===============================
+\section{Descripción General del Sistema}
+
+El sistema implementa una plataforma web para gestionar evaluaciones empresariales tipo 360 grados. Permite crear empresas, registrar empleados, generar evaluaciones con códigos únicos y códigos QR, asignar evaluadores según cuatro tipos de relación (jefe, compañero, subordinado, autoevaluación), responder cuestionarios de 38 preguntas basadas en 9 competencias y visualizar reportes con gráficas comparativas. El flujo general inicia con autenticación de usuario, acceso al dashboard correspondiente según rol, gestión administrativa para usuarios admin y respuesta de evaluaciones para usuarios empleado.
+
+% ===============================
+% 3. ESTRUCTURA DEL PROYECTO
+% ===============================
+\section{Estructura del Proyecto}
+
+La organización del proyecto se distribuye en directorios según función:
+
+\begin{itemize}
+    \item \texttt{/} (raíz): Archivos principales de acceso público (index.php, dashboard.php, responder.php, evaluaciones.php, profile.php, ayuda.php, mis-resultados.php).
+    \item \texttt{/config/}: Configuración de conexión a base de datos.
+    \item \texttt{/classes/}: Clases PHP para lógica de negocio (Auth, Evaluacion, Empleado, Empresa, TenantManager, CompanyAuthorization).
+    \item \texttt{/auth/}: Módulos de autenticación (login, register, logout).
+    \item \texttt{/admin/}: Panel administrativo con gestión de empresas, empleados, evaluaciones y reportes.
+    \item \texttt{/admin/ajax/}: Endpoints para peticiones asíncronas.
+    \item \texttt{/includes/}: Componentes reutilizables (header\_auth.php, footer.php).
+    \item \texttt{/assets/qr/}: Almacenamiento de códigos QR generados.
+\end{itemize}
+
+Archivos SQL de instalación y actualización están presentes en la raíz (evaluacion\_360.sql, clean\_install\_liderazgo.sql, actualizar\_preguntas\_abiertas.sql).
+
+% ===============================
+% 4. COMPONENTES BACKEND (PHP)
+% ===============================
+\section{Componentes Backend (PHP)}
+
+\subsection{config/database.php}
+
+Clase Database que establece conexión PDO a MySQL. Implementa método connect() que retorna objeto PDO configurado con manejo de excepciones y codificación UTF-8.
+
+\begin{lstlisting}[style=php]
+public function connect() {
+    $this->conn = new PDO("mysql:host=" . $this->host . ";dbname=" . $this->db_name,
+                          $this->username, $this->password);
+    $this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+}
+\end{lstlisting}
+
+\subsection{classes/Auth.php}
+
+Clase Auth gestiona autenticación, registro, sesiones y control de acceso basado en roles. Implementa métodos registro(), login(), logout(), isLoggedIn(), isAdmin(), isSuperAdmin(), requireLogin(), requireAdmin() y crearSesion().
+
+\begin{lstlisting}[style=php]
+public function login($email, $password) {
+    $query = "SELECT u.*, e.id as empleado_id FROM usuarios u
+              LEFT JOIN empleados e ON u.id = e.usuario_id
+              WHERE u.email = ? AND u.activo = 1";
+}
+\end{lstlisting}
+
+\subsection{classes/Evaluacion.php}
+
+Clase Evaluacion gestiona creación, búsqueda y procesamiento de evaluaciones. Genera códigos únicos mediante generarCodigo(), crea códigos QR con biblioteca Endroid, asigna evaluadores, guarda respuestas y comentarios.
+
+\begin{lstlisting}[style=php]
+private function generarCodigo() {
+    return 'EVAL-' . strtoupper(substr(md5(uniqid()), 0, 8));
+}
+\end{lstlisting}
+
+\subsection{classes/Empleado.php}
+
+Clase Empleado gestiona CRUD de empleados vinculados a empresas. Métodos crear(), leerPorEmpresa(), obtenerPorId(), obtenerPorFicha(), actualizar() y eliminar() operan sobre tabla empleados.
+
+\begin{lstlisting}[style=php]
+public function crear() {
+    $query = "INSERT INTO empleados SET empresa_id=:empresa_id,
+              nombre=:nombre, num_ficha=:num_ficha";
+}
+\end{lstlisting}
+
+\subsection{classes/Empresa.php}
+
+Clase Empresa gestiona información de empresas y configuración de competencias/preguntas. Método crearCompetenciasDefault() inserta 9 competencias estándar y crearPreguntasDefault() carga 38 preguntas asociadas.
+
+\begin{lstlisting}[style=php]
+public function crearCompetenciasDefault() {
+    $competencias = ['Liderazgo', 'Comunicación', 'Trabajo en equipo'];
+}
+\end{lstlisting}
+
+\subsection{classes/TenantManager.php}
+
+Clase TenantManager implementa lógica multi-tenant. Filtra datos según empresa activa del usuario, asegura aislamiento entre tenants mediante validación de empresa\_id en consultas.
+
+\subsection{classes/CompanyAuthorization.php}
+
+Clase CompanyAuthorization valida permisos de acceso a recursos por empresa. Verifica que usuario tenga autorización para operar sobre empresa\_id específico antes de ejecutar operaciones.
+
+\subsection{index.php}
+
+Punto de entrada principal del sistema. Verifica sesión activa y redirige a dashboard según rol (admin/dashboard.php o dashboard.php) o a login.php si no hay sesión.
+
+\begin{lstlisting}[style=php]
+if ($auth->isLoggedIn()) {
+    $currentUser = $auth->getCurrentUser();
+    if ($currentUser['rol'] === 'admin') {
+        header('Location: admin/dashboard.php');
+    }
+}
+\end{lstlisting}
+
+\subsection{dashboard.php}
+
+Dashboard para usuarios empleado. Consulta evaluaciones pendientes, completadas y recibidas del usuario actual mediante num\_ficha. Muestra estadísticas y accesos directos.
+
+\begin{lstlisting}[style=php]
+$query = "SELECT COUNT(*) FROM evaluadores_asignados ea
+          WHERE ea.num_ficha_evaluador = ? AND ea.completada = 0";
+\end{lstlisting}
+
+\subsection{responder.php}
+
+Interfaz multi-paso para responder evaluaciones. Valida código, registra evaluador, presenta cuestionario de 38 preguntas con escala 1-5, guarda respuestas y comentarios, actualiza estado completada.
+
+\begin{lstlisting}[style=php]
+if (isset($_POST['guardar_respuestas'])) {
+    $respuestas_guardadas = $evaluacion->guardarRespuestas(
+        $evaluador_asignado_id, $respuestas);
+}
+\end{lstlisting}
+
+\subsection{evaluaciones.php}
+
+Lista evaluaciones asignadas al usuario actual. Filtra por estado (pendiente/completada), muestra datos del evaluado, fechas de vigencia y enlace para responder o ver resultado.
+
+\subsection{profile.php}
+
+Vista de perfil de usuario. Muestra información personal, datos de empleado vinculado, permite actualizar email y cambiar contraseña mediante formulario POST.
+
+\subsection{ayuda.php}
+
+Sección de ayuda y documentación para usuarios finales. Presenta preguntas frecuentes, guías de uso del sistema e información de contacto.
+
+\subsection{mis-resultados.php}
+
+Vista de resultados personales para empleado evaluado. Consulta promedios por competencia, genera gráficas comparativas entre tipos de evaluador usando Chart.js.
+
+\subsection{auth/login.php}
+
+Formulario de autenticación. Valida credenciales mediante Auth::login(), crea sesión y redirige según rol. Muestra mensajes de error en caso de fallo.
+
+\begin{lstlisting}[style=php]
+if ($_POST['login']) {
+    $result = $auth->login($email, $password);
+    if ($result['success']) {
+        header("Location: ../admin/dashboard.php");
+    }
+}
+\end{lstlisting}
+
+\subsection{auth/register.php}
+
+Formulario de registro de nuevos usuarios. Permite vincular con empleado existente mediante num\_ficha, asigna rol según vinculación, crea usuario con contraseña hasheada.
+
+\subsection{auth/logout.php}
+
+Cierra sesión activa. Elimina registro de tabla sesiones, destruye sesión PHP, limpia cookies y redirige a login.
+
+\subsection{admin/dashboard.php}
+
+Dashboard administrativo. Muestra estadísticas globales de evaluaciones, empleados y empresas. Presenta accesos rápidos a funciones administrativas principales.
+
+\subsection{admin/empleados.php}
+
+CRUD de empleados para empresa actual. Formularios para crear, editar y desactivar empleados. Valida unicidad de num\_ficha por empresa.
+
+\begin{lstlisting}[style=php]
+if (isset($_POST['crear_empleado'])) {
+    $empleado->empresa_id = $empresa_id;
+    $empleado->nombre = $_POST['nombre'];
+    if ($empleado->crear()) { $mensaje = "Empleado creado"; }
+}
+\end{lstlisting}
+
+\subsection{admin/empresas.php}
+
+Gestión de empresas del sistema. Permite crear empresa, configurar si usa base de datos de empleados o modo manual, editar información y desactivar.
+
+\subsection{admin/evaluaciones.php}
+
+Listado y gestión de evaluaciones existentes. Muestra estado, fechas, evaluado, código, cantidad de respuestas recibidas. Permite editar, desactivar y ver detalles.
+
+\subsection{admin/crear\_evaluacion.php}
+
+Formulario para crear nueva evaluación. Selecciona empresa, empleado evaluado, define título, fechas de vigencia. Genera código único y QR automáticamente.
+
+\subsection{admin/resultados.php}
+
+Visualización de resultados de evaluación específica. Calcula promedios por competencia, compara tipos de evaluador, genera gráficas con Chart.js, muestra tabla comparativa.
+
+\subsection{admin/resultados\_premium.php}
+
+Versión extendida de resultados con análisis adicional. Incluye identificación de fortalezas, áreas de oportunidad, recomendaciones y gráficas avanzadas.
+
+\subsection{admin/resultados\_premium\_ejecutivo.php}
+
+Reporte ejecutivo para nivel gerencial. Presenta resumen de competencias, análisis de liderazgo, visión estratégica, plan de desarrollo sugerido.
+
+\subsection{admin/resultados\_premium\_ejecutivo\_fixed.php}
+
+Versión corregida del reporte ejecutivo. Soluciona errores de cálculo en promedios y mejora visualización de gráficas comparativas.
+
+\subsection{admin/resultados\_premium\_fixed.php}
+
+Versión corregida del reporte premium estándar. Ajusta fórmulas de cálculo de brechas entre autoevaluación y evaluación externa.
+
+\subsection{admin/reportes.php}
+
+Módulo de generación de reportes históricos. Permite filtrar por empresa, empleado, rango de fechas, exportar a PDF mediante biblioteca TCPDF.
+
+\subsection{admin/generar\_reporte\_pdf.php}
+
+Script de generación de PDF para reportes. Configura TCPDF, inserta datos de evaluación, gráficas y tablas en formato imprimible.
+
+\subsection{admin/configuracion.php}
+
+Panel de configuración global del sistema. Permite editar competencias, modificar preguntas, ajustar escala de calificación, configurar parámetros de empresa.
+
+\subsection{admin/super-dashboard.php}
+
+Dashboard exclusivo para superadmin. Presenta estadísticas globales del sistema, gestión de todas las empresas, acceso a logs de auditoría.
+
+\subsection{admin/ajax/obtener\_empleados.php}
+
+Endpoint AJAX que retorna empleados de empresa en formato JSON. Recibe empresa\_id por POST, consulta empleados activos, retorna array con id, nombre, puesto.
+
+\begin{lstlisting}[style=php]
+$query = "SELECT id, nombre, puesto FROM empleados
+          WHERE empresa_id = ? AND activo = 1";
+echo json_encode($empleados);
+\end{lstlisting}
+
+\subsection{admin/ajax/verificar\_ficha.php}
+
+Endpoint AJAX para validar existencia de num\_ficha. Recibe ficha y empresa\_id, consulta base de datos, retorna JSON con existe (boolean) y datos de empleado si aplica.
+
+\begin{lstlisting}[style=php]
+$stmt->execute([$empresa_id, $num_ficha]);
+echo json_encode(['existe' => $empleado ? true : false,
+                  'empleado' => $empleado]);
+\end{lstlisting}
+
+\subsection{test\_evaluacion\_automatica.php}
+
+Script de pruebas automatizadas. Genera datos de prueba para evaluaciones, simula respuestas de evaluadores, valida cálculos de promedios.
+
+% ===============================
+% 5. COMPONENTES FRONTEND (VISTAS HTML/PHP)
+% ===============================
+\section{Componentes Frontend (Vistas HTML/PHP)}
+
+\subsection{includes/header\_auth.php}
+
+Header común del sistema con navegación responsiva. Incluye CDN de Tailwind CSS, Font Awesome, Chart.js. Define menús según rol de usuario (admin/empleado/guest), implementa dropdown de perfil.
+
+\begin{lstlisting}[style=html]
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+\end{lstlisting}
+
+\subsection{includes/footer.php}
+
+Footer común con información de copyright y enlaces institucionales. Cierra etiquetas HTML principales abiertas en header.
+
+\subsection{Vistas de Autenticación}
+
+Archivos auth/login.php y auth/register.php presentan formularios estilizados con Tailwind CSS. Incluyen validación HTML5, mensajes de error/éxito, enlaces de navegación entre login y registro.
+
+\subsection{Vista index.php (Landing)}
+
+Página de presentación con secciones hero, características del sistema, proceso en 4 pasos, estadísticas, CTA para registro. Diseño responsivo con animaciones CSS y gradientes corporativos.
+
+\begin{lstlisting}[style=html]
+<div class="corporate-gradient">
+    <h1 class="text-5xl font-bold text-white">Evaluación 360°</h1>
+</div>
+\end{lstlisting}
+
+\subsection{Dashboard de Usuario}
+
+Vista dashboard.php presenta cards con estadísticas de evaluaciones pendientes, completadas y recibidas. Grid responsivo, iconos Font Awesome, gradientes en backgrounds.
+
+\subsection{Formulario de Respuesta}
+
+Vista responder.php implementa wizard multi-paso. Paso 1: ingreso de código, Paso 2: datos del evaluador con selección de tipo de relación, Paso 3: cuestionario de 38 preguntas con radio buttons escala 1-5 y textareas para comentarios.
+
+\begin{lstlisting}[style=html]
+<input type="radio" name="respuestas[<?=$pregunta['id']?>]" value="5">
+<textarea name="comentarios[<?=$comp['id']?>]"></textarea>
+\end{lstlisting}
+
+\subsection{Tablas Administrativas}
+
+Vistas admin/empleados.php, admin/empresas.php, admin/evaluaciones.php presentan tablas HTML con datos dinámicos. Incluyen botones de acción (editar, eliminar), modal dialogs para formularios, filtros de búsqueda.
+
+\subsection{Reportes con Gráficas}
+
+Vistas admin/resultados*.php integran canvas para Chart.js. Generan gráficas de barras comparativas por competencia, gráfica radar de perfil, tabla resumen de promedios.
+
+\begin{lstlisting}[style=html]
+<canvas id="chartCompetencias" width="400" height="300"></canvas>
+\end{lstlisting}
+
+% ===============================
+% 6. COMPONENTES JAVASCRIPT
+% ===============================
+\section{Componentes JavaScript}
+
+\subsection{Script de Navegación Móvil}
+
+Función toggleMobileMenu() en includes/header\_auth.php alterna visibilidad del menú responsive. Listener de clicks externos cierra menú automáticamente.
+
+\begin{lstlisting}[style=javascript]
+function toggleMobileMenu() {
+    const menu = document.getElementById('mobile-menu');
+    menu.classList.toggle('hidden');
+}
+\end{lstlisting}
+
+\subsection{Validación de Formularios}
+
+Scripts inline en formularios de admin implementan validación de campos requeridos, formato de email, longitud de contraseña antes de submit.
+
+\begin{lstlisting}[style=javascript]
+form.addEventListener('submit', function(e) {
+    if (!email.value.match(/^\S+@\S+\.\S+$/)) {
+        e.preventDefault();
+        alert('Email invalido');
+    }
+});
+\end{lstlisting}
+
+\subsection{AJAX para Empleados}
+
+Script en admin/crear\_evaluacion.php realiza fetch a ajax/obtener\_empleados.php al cambiar empresa, actualiza select de empleados dinámicamente.
+
+\begin{lstlisting}[style=javascript]
+fetch('ajax/obtener_empleados.php', {
+    method: 'POST', body: formData
+}).then(res => res.json())
+  .then(data => { /* actualizar select */ });
+\end{lstlisting}
+
+\subsection{AJAX Verificación de Ficha}
+
+Script en responder.php consulta ajax/verificar\_ficha.php al ingresar num\_ficha, autocompleta nombre y puesto si empleado existe en base de datos.
+
+\begin{lstlisting}[style=javascript]
+inputFicha.addEventListener('blur', function() {
+    fetch('admin/ajax/verificar_ficha.php')
+        .then(res => res.json())
+        .then(data => { inputNombre.value = data.empleado.nombre; });
+});
+\end{lstlisting}
+
+\subsection{Generación de Gráficas con Chart.js}
+
+Scripts en vistas de resultados instancian Chart con tipo bar o radar. Configuran datasets con promedios por competencia y tipo de evaluador, definen colores, leyendas, opciones responsivas.
+
+\begin{lstlisting}[style=javascript]
+const ctx = document.getElementById('chartCompetencias');
+new Chart(ctx, {
+    type: 'bar',
+    data: { labels: competencias, datasets: [{
+        label: 'Promedio', data: promedios, backgroundColor: '#3b82f6'
+    }] }
+});
+\end{lstlisting}
+
+\subsection{Confirmación de Eliminación}
+
+Funciones confirmarEliminar() en módulos admin solicitan confirmación mediante confirm() antes de submit de formularios de eliminación.
+
+\begin{lstlisting}[style=javascript]
+function confirmarEliminar() {
+    return confirm('Estas seguro de eliminar este registro?');
+}
+\end{lstlisting}
+
+\subsection{Animaciones y Efectos}
+
+Scripts de efectos visuales implementan fade-in, slide-up mediante manipulación de clases CSS. Uso de setTimeout para animaciones secuenciales en landing page.
+
+\subsection{Manejo de Modals}
+
+Funciones abrirModal() y cerrarModal() en vistas admin controlan visibilidad de modal dialogs, gestionan focus trap, cierran con ESC o click en overlay.
+
+% ===============================
+% 7. COMPONENTES DE ESTILO (CSS)
+% ===============================
+\section{Componentes de Estilo (CSS)}
+
+\subsection{Tailwind CSS (CDN)}
+
+Framework CSS utility-first cargado desde CDN. Configuración extendida inline define paleta de colores corporativos (primary, corporate), animaciones personalizadas (fade-in, slide-up, pulse-soft).
+
+\begin{lstlisting}[style=css]
+tailwind.config = {
+    theme: { extend: { colors: {
+        primary: { 500: '#3b82f6', 600: '#2563eb' }
+    }}}
+}
+\end{lstlisting}
+
+\subsection{Estilos Globales en header\_auth.php}
+
+Bloque style define clases custom: glass-effect (glassmorphism), corporate-gradient (gradiente azul corporativo), card-hover (transición y elevación), btn-corporate (botón con gradiente y efecto shimmer).
+
+\begin{lstlisting}[style=css]
+.corporate-gradient {
+    background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 50%, #06b6d4 100%);
+}
+.card-hover:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 20px 25px rgba(0,0,0,0.1);
+}
+\end{lstlisting}
+
+\subsection{Estilos de Navegación}
+
+Clase nav-link implementa subrayado animado mediante pseudo-elemento ::after con transición de width. Hover sobre links de navegación activa efecto.
+
+\begin{lstlisting}[style=css]
+.nav-link::after {
+    content: ''; position: absolute; bottom: 0;
+    width: 0; height: 2px; background: #3b82f6;
+    transition: width 0.3s ease;
+}
+.nav-link:hover::after { width: 100%; }
+\end{lstlisting}
+
+\subsection{Estilos de Botones}
+
+Clase btn-corporate define gradiente de fondo, transición suave, efecto de elevación en hover, pseudo-elemento ::before para efecto shimmer animado.
+
+\begin{lstlisting}[style=css]
+.btn-corporate {
+    background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+    position: relative; overflow: hidden;
+}
+.btn-corporate::before {
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2));
+}
+\end{lstlisting}
+
+\subsection{Estilos de Inputs}
+
+Clase input-focus aplica transición en border y box-shadow. Focus state agrega anillo azul semi-transparente y cambia color de borde.
+
+\begin{lstlisting}[style=css]
+.input-focus:focus {
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.1);
+    border-color: #3b82f6;
+}
+\end{lstlisting}
+
+\subsection{Animaciones Keyframes}
+
+Definición de keyframes fadeIn (0\% opacity:0 a 100\% opacity:1) y slideUp (translateY con fade). Aplicadas mediante clases animate-fade-in y animate-slide-up.
+
+\begin{lstlisting}[style=css]
+@keyframes fadeIn {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+.animate-fade-in { animation: fadeIn 0.5s ease-in-out; }
+\end{lstlisting}
+
+\subsection{Estilos Responsivos}
+
+Uso extensivo de breakpoints de Tailwind (sm:, md:, lg:) para layouts adaptativos. Grid de 1 columna en móvil, 2-3 columnas en tablet/desktop.
+
+\subsection{Efectos de Glassmorphism}
+
+Clase glass-effect implementa backdrop-filter blur, background semi-transparente, border sutil para efecto de vidrio esmerilado.
+
+\begin{lstlisting}[style=css]
+.glass-effect {
+    background: rgba(255,255,255,0.25);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.18);
+}
+\end{lstlisting}
+
+\end{document}
